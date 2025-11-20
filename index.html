@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AlcoScan Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap");
+      body {
+        font-family: "Inter", sans-serif;
+        background: #f3f4f6;
+      }
+      .dashboard-card {
+        background: #fff;
+        padding: 1.5rem;
+        border-radius: 0.75rem;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      }
+    </style>
+  </head>
+
+  <body class="min-h-screen">
+    <div class="p-6 space-y-6">
+      <header class="text-center">
+        <h1 class="text-3xl font-bold">AlcoScan Real-Time Dashboard</h1>
+        <p class="text-gray-500">Cloud-Based Finger BAC Records</p>
+      </header>
+
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="dashboard-card border-l-4 border-blue-500">
+          <p class="text-sm text-gray-500 uppercase">Total Scans</p>
+          <p id="totalScans" class="text-4xl font-bold">0</p>
+        </div>
+
+        <div class="dashboard-card border-l-4 border-green-500">
+          <p class="text-sm text-gray-500 uppercase">Normal Scans</p>
+          <p id="normalScans" class="text-4xl font-bold">0</p>
+        </div>
+
+        <div class="dashboard-card border-l-4 border-yellow-500">
+          <p class="text-sm text-gray-500 uppercase">Alert Scans</p>
+          <p id="alertScans" class="text-4xl font-bold">0</p>
+        </div>
+
+        <div class="dashboard-card border-l-4 border-red-500">
+          <p class="text-sm text-gray-500 uppercase">Warning Scans</p>
+          <p id="warningScans" class="text-4xl font-bold">0</p>
+        </div>
+      </div>
+
+      <div class="dashboard-card">
+        <h2 class="text-xl font-semibold mb-3">Scan Records</h2>
+
+        <!-- MOBILE FIX: scrollable table -->
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-left border text-sm table-fixed">
+            <thead class="bg-gray-100">
+              <tr>
+                <th class="p-2 w-1/5">User ID</th>
+                <th class="p-2 w-1/5">BAC (%)</th>
+                <th class="p-2 w-1/5">Status</th>
+                <th class="p-2 w-1/4">Date</th>
+              </tr>
+            </thead>
+
+            <tbody id="scanTableBody" class="text-sm">
+              <tr>
+                <td colspan="4" class="p-4 text-center text-gray-500">
+                  Waiting for data...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p id="authStatus" class="text-sm text-center text-gray-600 mt-2"></p>
+      </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+      import {
+        getAuth,
+        signInAnonymously,
+        onAuthStateChanged,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+      import {
+        getDatabase,
+        ref,
+        onValue,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+
+      const firebaseConfig = {
+        apiKey: "AIzaSyDKCDiDtQGd1kMIO-zcEROXfqoBEL_OmRY",
+        authDomain: "lnhs-alcoscan-45251.firebaseapp.com",
+        databaseURL: "https://lnhs-alcoscan-45251-default-rtdb.firebaseio.com",
+        projectId: "lnhs-alcoscan-45251",
+        storageBucket: "lnhs-alcoscan-45251.appspot.com",
+        messagingSenderId: "162696680427",
+        appId: "1:162696680427:web:42ad50a35f3ca07bbc7fae",
+      };
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      const db = getDatabase(app);
+      const scansRef = ref(db, "scans");
+
+      // ✅ FIXED — Missing variable
+      let localTimestamps = {};
+
+      function bacStatus(bac) {
+        bac = parseFloat(bac) || 0;
+        if (bac >= 0.05)
+          return `<span class='text-red-600 font-bold'>Warn</span>`;
+        if (bac >= 0.01)
+          return `<span class='text-yellow-600 font-bold'>Alert</span>`;
+        return `<span class='text-green-600 font-bold'>Normal</span>`;
+      }
+
+      function formatBAC(bac) {
+        return (parseFloat(bac) * 100 || 0).toFixed(2) + "%";
+      }
+
+      function formatTime(ts) {
+        return new Date(ts).toLocaleString();
+      }
+
+      onAuthStateChanged(auth, (user) => {
+        if (!user) signInAnonymously(auth);
+        document.getElementById("authStatus").textContent = "";
+
+        onValue(scansRef, (snap) => {
+          const data = snap.val();
+          const tbody = document.getElementById("scanTableBody");
+          tbody.innerHTML = "";
+
+          if (!data) {
+            tbody.innerHTML = `<tr><td class='p-4 text-center text-gray-500' colspan='4'>No data yet...</td></tr>`;
+            return;
+          }
+
+          const rows = [];
+          Object.keys(data).forEach((key) => {
+            const e = data[key];
+            const ts = e.timestamp || Date.now();
+
+            const shortID = (e.userId || key)
+              .toString()
+              .replace(/[^a-zA-Z0-9]/g, "") // remove symbols
+              .slice(0, 8); // keep first 8 chars
+
+            rows.push({
+              time: formatTime(ts),
+              bac: parseFloat(e.alcoholContent),
+              bacDisplay: formatBAC(e.alcoholContent),
+              status: bacStatus(e.alcoholContent),
+              user: shortID,
+            });
+          });
+
+          // Newest first
+          rows.sort((a, b) => new Date(b.time) - new Date(a.time));
+
+          rows.forEach((r) => {
+            tbody.innerHTML += `
+              <tr class="border-b">
+            <td class="p-2">${r.user.replace(/-/g, "")}</td>
+            <td class="p-2">${r.bac}</td>
+            <td class="p-2">${r.status}</td>
+            <td class="p-2">${r.time}</td>
+          </tr>`;
+          });
+
+          // Count logic
+          let normal = 0,
+            alert = 0,
+            warning = 0;
+
+          rows.forEach((r) => {
+            const rawBAC = parseFloat(r.bac); // already 0.0007 etc
+            if (rawBAC >= 0.05) warning++;
+            else if (rawBAC >= 0.01) alert++;
+            else normal++;
+          });
+
+          document.getElementById("totalScans").textContent = rows.length;
+          document.getElementById("normalScans").textContent = normal;
+          document.getElementById("alertScans").textContent = alert;
+          document.getElementById("warningScans").textContent = warning;
+        });
+      });
+    </script>
+  </body>
+</html>
